@@ -2,18 +2,21 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/rif223/boxhand-agent/internal/activity"
+	"github.com/rif223/boxhand-agent/internal/envs"
+	"github.com/rif223/tsbox"
+	"github.com/rif223/tsbox/client"
 )
 
 // ---------- activity ----------
@@ -69,6 +72,12 @@ func (s *Server) describe(r *http.Request) (action, target string) {
 	case "boxes":
 		if m == http.MethodDelete {
 			return "box.remove", at(1)
+		}
+		if m == http.MethodPut && at(2) == "script" {
+			return "box.script", strings.TrimSuffix(at(1)+"/"+r.URL.Query().Get("script"), "/")
+		}
+		if m == http.MethodPut {
+			return "box.update", at(1)
 		}
 		return "box." + at(2), at(1)
 	case "run":
@@ -143,67 +152,80 @@ type storageArea struct {
 	UsedBy   []string  `json:"usedBy"`
 }
 
-// kvRoot returns <stateDir>/kv of the selected environment's daemon.
-func (s *Server) kvRoot(w http.ResponseWriter, r *http.Request) (string, map[string][]string, bool) {
-	e, c, ok := s.client(w, r)
-	if !ok {
-		return "", nil, false
-	}
-	info, err := c.Info(r.Context())
-	if err != nil {
-		daemonErr(w, e, err)
-		return "", nil, false
-	}
-	// Which boxes use which storage area (default: the box name).
+// storageUsers maps the storage areas to the boxes that use them (default: the box name).
+func storageUsers(ctx context.Context, c *client.Client) map[string][]string {
 	used := map[string][]string{}
-	if boxes, err := c.List(r.Context(), true); err == nil {
+	if boxes, err := c.List(ctx, true); err == nil {
 		for _, b := range boxes {
 			st := b.Name
-			if i, err := c.Inspect(r.Context(), b.Name); err == nil && i.Spec.Storage != "" {
+			if i, err := c.Inspect(ctx, b.Name); err == nil && i.Spec.Storage != "" {
 				st = i.Spec.Storage
 			}
 			used[st] = append(used[st], b.Name)
 		}
 	}
-	return filepath.Join(info.StateDir, "kv"), used, true
+	return used
+}
+
+// kvAPIMissing reports whether the daemon cannot serve the kv data itself: a tsboxd before the kv API (HTTP
+// 404 for the route) or a store that cannot list its namespaces. Then Boxhand reads the files below
+// <state>/kv, which needs file access to them.
+func kvAPIMissing(err error) bool {
+	var ae *client.Error
+	return errors.As(err, &ae) && (ae.Code == "not_supported" || ae.Status == http.StatusNotFound && ae.Code != "not_found")
+}
+
+// kvFileRoot returns <stateDir>/kv of the daemon, for reading the files directly.
+func kvFileRoot(ctx context.Context, c *client.Client) (string, error) {
+	info, err := c.Info(ctx)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(info.StateDir, "kv"), nil
 }
 
 func (s *Server) listStorage(w http.ResponseWriter, r *http.Request) {
-	root, used, ok := s.kvRoot(w, r)
+	e, c, ok := s.client(w, r)
 	if !ok {
 		return
 	}
+	ctx := r.Context()
+	used := storageUsers(ctx, c)
+	usedBy := func(storage string) []string {
+		if u := used[storage]; u != nil {
+			return u
+		}
+		return []string{}
+	}
 	out := []storageArea{}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || filepath.Ext(path) != ".json" {
-			return nil
+	list, err := c.KVNamespaces(ctx)
+	switch {
+	case err == nil:
+		for _, n := range list {
+			out = append(out, storageArea{Storage: n.Storage, Script: n.Script, Size: n.Bytes, Keys: n.Keys, Modified: n.Modified, UsedBy: usedBy(n.Storage)})
 		}
-		rel, _ := filepath.Rel(root, path)
-		dir, file := filepath.Split(rel)
-		storage := strings.Trim(filepath.ToSlash(dir), "/")
-		if storage == "" || strings.Contains(storage, "/") {
-			return nil
+	case kvAPIMissing(err):
+		root, err := kvFileRoot(ctx, c)
+		if err != nil {
+			daemonErr(w, e, err)
+			return
 		}
-		a := storageArea{Storage: storage, Script: strings.TrimSuffix(file, ".json"), UsedBy: used[storage]}
-		if fi, err := d.Info(); err == nil {
-			a.Size, a.Modified = fi.Size(), fi.ModTime()
+		namespaces, err := scanKV(root)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			writeErr(w, http.StatusInternalServerError, "internal", err.Error())
+			return
 		}
-		if a.Size <= 2<<20 {
-			if b, err := os.ReadFile(path); err == nil {
-				var m map[string]json.RawMessage
-				if json.Unmarshal(b, &m) == nil {
-					a.Keys = len(m)
-				}
+		now := time.Now()
+		for _, n := range namespaces {
+			a := storageArea{Storage: n.Storage, Script: n.Script, UsedBy: usedBy(n.Storage)}
+			a.Size, a.Modified = n.stat()
+			if m, err := n.read(now); err == nil {
+				a.Keys = len(m)
 			}
+			out = append(out, a)
 		}
-		if a.UsedBy == nil {
-			a.UsedBy = []string{}
-		}
-		out = append(out, a)
-		return nil
-	})
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		writeErr(w, http.StatusInternalServerError, "internal", err.Error())
+	default:
+		daemonErr(w, e, err)
 		return
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -215,44 +237,97 @@ func (s *Server) listStorage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// kvRow is one entry of a storage area as the UI shows it.
+type kvRow struct {
+	Key     string          `json:"key"`
+	Value   json.RawMessage `json:"value"`
+	Size    int             `json:"size"`
+	Version uint64          `json:"version,omitempty"`
+	Expires *time.Time      `json:"expires,omitempty"`
+}
+
+func newKVRow(key string, value json.RawMessage, version uint64, expires time.Time) kvRow {
+	row := kvRow{Key: key, Value: value, Size: len(key) + len(value), Version: version}
+	if !expires.IsZero() {
+		row.Expires = &expires
+	}
+	return row
+}
+
+// maxStorageView is how much of one storage area the UI gets (keys + values).
+const maxStorageView = 2 << 20
+
 func (s *Server) readStorage(w http.ResponseWriter, r *http.Request) {
 	storage, script := r.PathValue("storage"), r.PathValue("script")
-	if !sdkRe.MatchString(storage) || !sdkRe.MatchString(script) || strings.Contains(storage+script, "..") {
+	if !kvNameRe.MatchString(storage) || !kvNameRe.MatchString(script) || strings.Contains(storage+script, "..") {
 		writeErr(w, http.StatusBadRequest, "invalid", "invalid storage area")
 		return
 	}
-	root, _, ok := s.kvRoot(w, r)
+	e, c, ok := s.client(w, r)
 	if !ok {
 		return
 	}
-	path := filepath.Join(root, storage, script+".json")
-	fi, err := os.Stat(path)
-	if err != nil {
+	out := []kvRow{}
+	size, after := 0, ""
+	for {
+		p, err := c.KVEntries(r.Context(), storage, script, after, tsbox.MaxKVPage)
+		if err != nil {
+			if kvAPIMissing(err) && after == "" {
+				s.readStorageFiles(w, r, e, c, storage, script)
+				return
+			}
+			daemonErr(w, e, err)
+			return
+		}
+		for _, en := range p.Entries {
+			row := newKVRow(en.Key, en.Value, en.Version, en.Expires)
+			size += row.Size
+			out = append(out, row)
+		}
+		if size > maxStorageView {
+			writeErr(w, http.StatusBadRequest, "invalid", "storage area is larger than 2 MiB")
+			return
+		}
+		if !p.More || len(p.Entries) == 0 {
+			break
+		}
+		after = p.Entries[len(p.Entries)-1].Key
+	}
+	if len(out) == 0 {
 		writeErr(w, http.StatusNotFound, "not_found", "storage area not found")
 		return
 	}
-	if fi.Size() > 2<<20 {
-		writeErr(w, http.StatusBadRequest, "invalid", "storage area is larger than 2 MiB")
+	writeJSON(w, http.StatusOK, out)
+}
+
+// readStorageFiles reads a storage area from the files below <state>/kv (tsboxd before the kv API).
+func (s *Server) readStorageFiles(w http.ResponseWriter, r *http.Request, e *envs.Env, c *client.Client, storage, script string) {
+	root, err := kvFileRoot(r.Context(), c)
+	if err != nil {
+		daemonErr(w, e, err)
 		return
 	}
-	b, err := os.ReadFile(path)
+	n, found, err := kvNamespaceAt(root, storage, script)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(b, &m); err != nil {
-		writeErr(w, http.StatusInternalServerError, "internal", "invalid kv file: "+err.Error())
+	if !found {
+		writeErr(w, http.StatusNotFound, "not_found", "storage area not found")
 		return
 	}
-	type kv struct {
-		Key   string          `json:"key"`
-		Value json.RawMessage `json:"value"`
-		Size  int             `json:"size"`
+	m, err := n.read(time.Now())
+	if errors.Is(err, errKVTooLarge) {
+		writeErr(w, http.StatusBadRequest, "invalid", err.Error())
+		return
 	}
-	out := make([]kv, 0, len(m))
-	for k, v := range m {
-		out = append(out, kv{Key: k, Value: v, Size: len(k) + len(v)})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	out := make([]kvRow, 0, len(m))
+	for k, en := range m {
+		out = append(out, newKVRow(k, en.Value, en.Version, en.Expires))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	writeJSON(w, http.StatusOK, out)

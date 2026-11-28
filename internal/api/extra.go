@@ -187,6 +187,7 @@ type runRequest struct {
 	Restart  string   `json:"restart"`
 	SDKs     []string `json:"sdks"`
 	Hosts    []string `json:"hosts"` // websites the box may reach (grants of the http SDK)
+	Cron     []string `json:"cron"`  // schedules of the cron SDK, [name=]expression
 	Params   string   `json:"params"`
 	Timeout  string   `json:"timeout"`
 	Storage  string   `json:"storage"`
@@ -201,6 +202,15 @@ var (
 	sdkRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
 	hostRe    = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$`)
 )
+
+// checkSchedule rejects what can never be a cron grant; tsbox checks the expression itself.
+func checkSchedule(sched string) string {
+	sched = strings.TrimSpace(sched)
+	if sched == "" || len(sched) > 200 || strings.ContainsFunc(sched, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return "cron " + strconv.Quote(sched) + ": expected [name=]expression, e.g. nightly=0 3 * * *"
+	}
+	return ""
+}
 
 func (s *Server) runScript(w http.ResponseWriter, r *http.Request) {
 	e, ok := s.env(w, r)
@@ -257,7 +267,7 @@ func (s *Server) runScript(w http.ResponseWriter, r *http.Request) {
 		args = append(args, "--timeout", req.Timeout)
 	}
 	if req.Storage != "" {
-		if !sdkRe.MatchString(req.Storage) {
+		if !kvNameRe.MatchString(req.Storage) {
 			bad("storage: letters, digits, _ . -")
 			return
 		}
@@ -279,6 +289,20 @@ func (s *Server) runScript(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		args = append(args, "--grant", "http:host="+host)
+	}
+	if len(req.Cron) > 0 && !slices.Contains(req.SDKs, "cron") {
+		args = append(args, "--sdk", "cron")
+	}
+	if len(req.Cron) > 32 {
+		bad("cron: at most 32 schedules")
+		return
+	}
+	for _, sched := range req.Cron {
+		if msg := checkSchedule(sched); msg != "" {
+			bad(msg)
+			return
+		}
+		args = append(args, "--grant", "cron:schedule="+strings.TrimSpace(sched))
 	}
 	if strings.TrimSpace(req.Params) != "" {
 		if !json.Valid([]byte(req.Params)) {

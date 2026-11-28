@@ -179,6 +179,9 @@ func summarize(ctx context.Context, e *envs.Env) dashEnv {
 		if err != nil {
 			break
 		}
+		if ev.Kind == tsbox.EventScriptMessage { // inbox traffic of scripts, not box activity
+			continue
+		}
 		all = append(all, ev)
 		d.Events24h++
 		if !ev.At.Before(midnight) {
