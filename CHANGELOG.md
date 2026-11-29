@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to Boxhand-Agent. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are the tags `v<version>`;
+changes before 0.1.0 are named by date.
+
+## [0.1.0] - 2026-11-29
+
+Needs tsbox 0.7.0 (`github.com/rif223/tsbox v0.7.0`).
+
+### Added
+
+- **Health checks (tsbox 0.5+):** `POST /api/boxes/{name}/health` runs the checks of a running box now (one
+  script with `?script=`); health checks can be set when starting a single script and changed for a box, like
+  in Boxhand. An older tsboxd answers 404.
+- **Network view (tsbox 0.7+):** `GET /api/network` reports the gateway of tsboxd, the exposed boxes with their
+  endpoints and the websites each box may reach. The agent never turns the gateway on.
+- Starting a single script can expose the box through the gateway (`"expose": true`, `tsbox run --expose`).
+
+## 2026-11-28
+
+### Changed
+
+- Support tsbox 0.4.1.
+
+## 2026-11-26
+
+### Changed
+
+- Use tsbox 0.3: every box needs a driver.

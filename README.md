@@ -17,8 +17,13 @@ this PC                                   other machine
 
 - **No UI, no accounts.** One API token, nothing else. Accounts, API tokens, settings, schedules and
   notifications stay with the Boxhand that connects.
-- **Only what a remote environment needs:** boxes, logs, stats, events, projects (files, history, up/down,
-  check), storage, SDKs, starting a single script, and starting/stopping the daemon. Every other route answers 404.
+- **Only what a remote environment needs:** boxes (including health checks), network (gateway, routes,
+  allowed hosts), logs, stats, events, projects (files, history, up/down, check), storage, SDKs, starting a
+  single script, and starting/stopping the daemon. Every other route answers 404.
+- **No incoming HTTP for boxes.** The agent only talks to the tsboxd API socket. Exposed boxes are reached
+  through the gateway of tsboxd (`tsbox daemon --gateway`, off by default), never through the agent, and the
+  agent never turns it on; enable it on the daemon itself if you want it. The agent only reports the gateway
+  and its routes (network view).
 - **Own TLS certificate.** It is self-signed and created on first use. Boxhand stores its SHA-256 fingerprint
   and only talks to exactly this certificate, so no CA is needed.
 - **Token stored as a hash.** The token is shown once by `boxhand-agent init`; the agent keeps only its SHA-256.
@@ -26,8 +31,9 @@ this PC                                   other machine
 
 ## Install
 
-Requirements: Linux with a running `tsboxd` (see `sudo tsbox setup`, optionally `--firecracker`) and Go 1.26
-to build.
+Requirements: Linux with a running `tsboxd` 0.7 or newer (see `sudo tsbox setup`, optionally
+`--firecracker`) and Go 1.26 to build. With an older daemon the rest works, but health checks (before 0.5) and
+the network view (before 0.7) answer 404.
 
 ```bash
 make build-linux                       # bin/boxhand-agent-linux-amd64 (and -arm64)

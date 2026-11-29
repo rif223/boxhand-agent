@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,57 @@ type boxUpdate struct {
 	PIDs   int     `json:"pids,omitempty"`
 	// Params maps a script name to its new parameters as JSON text; "" removes them.
 	Params map[string]string `json:"params,omitempty"`
+	// Health maps a script name to its new health check; null removes the check (as in Boxhand).
+	Health map[string]*healthReq `json:"health,omitempty"`
+}
+
+// healthReq is a health check as the UI sends it: durations as text like 30s, empty fields = defaults.
+type healthReq struct {
+	Interval    string `json:"interval,omitempty"`
+	Timeout     string `json:"timeout,omitempty"`
+	Retries     int    `json:"retries,omitempty"`
+	StartPeriod string `json:"startPeriod,omitempty"`
+	OnUnhealthy string `json:"onUnhealthy,omitempty"` // none | restart
+}
+
+// toCheck validates h and returns the tsbox health check, or an error message.
+func (h healthReq) toCheck() (tsbox.HealthCheck, string) {
+	var out tsbox.HealthCheck
+	dur := func(v, field string, min time.Duration) (time.Duration, string) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return 0, ""
+		}
+		d, err := time.ParseDuration(v)
+		if err != nil || d < min {
+			return 0, "health " + field + ": e.g. 30s or 1m"
+		}
+		return d, ""
+	}
+	var msg string
+	if out.Interval, msg = dur(h.Interval, "interval", time.Second); msg != "" {
+		return out, msg
+	}
+	if out.Timeout, msg = dur(h.Timeout, "timeout", time.Millisecond); msg != "" {
+		return out, msg
+	}
+	if out.StartPeriod, msg = dur(h.StartPeriod, "startPeriod", 0); msg != "" {
+		return out, msg
+	}
+	if out.Interval > 0 && out.Timeout > out.Interval {
+		return out, "health timeout: at most the interval"
+	}
+	if h.Retries < 0 || h.Retries > 100 {
+		return out, "health retries: 1 to 100"
+	}
+	out.Retries = h.Retries
+	switch h.OnUnhealthy {
+	case "", "none", "restart":
+		out.OnUnhealthy = tsbox.HealthAction(h.OnUnhealthy)
+	default:
+		return out, "health onUnhealthy: none or restart"
+	}
+	return out, ""
 }
 
 func (s *Server) updateBox(w http.ResponseWriter, r *http.Request) {
@@ -100,6 +152,21 @@ func applyBoxUpdate(spec *tsbox.BoxSpec, req boxUpdate) string {
 		default:
 			spec.Scripts[idx].Params = json.RawMessage(p)
 		}
+	}
+	for script, h := range req.Health {
+		idx := slices.IndexFunc(spec.Scripts, func(sc tsbox.ScriptSpec) bool { return sc.Name == script })
+		if idx < 0 {
+			return "the box has no script " + script
+		}
+		if h == nil {
+			spec.Scripts[idx].Health = nil
+			continue
+		}
+		hc, msg := h.toCheck()
+		if msg != "" {
+			return script + ": " + msg
+		}
+		spec.Scripts[idx].Health = &hc
 	}
 	return ""
 }

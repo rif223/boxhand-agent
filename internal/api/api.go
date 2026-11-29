@@ -23,6 +23,7 @@ import (
 	"github.com/rif223/boxhand-agent/internal/daemon"
 	"github.com/rif223/boxhand-agent/internal/envs"
 	"github.com/rif223/boxhand-agent/internal/projects"
+	"github.com/rif223/tsbox"
 	"github.com/rif223/tsbox/client"
 )
 
@@ -307,6 +308,25 @@ func (s *Server) boxAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, b)
+}
+
+// checkHealth runs the health checks of a running box now (tsbox health, tsbox 0.5), for one script
+// (?script=) or all. It waits up to the checks' timeouts, so it has no short deadline of its own; an older
+// tsboxd answers 404.
+func (s *Server) checkHealth(w http.ResponseWriter, r *http.Request) {
+	e, c, ok := s.client(w, r)
+	if !ok {
+		return
+	}
+	res, err := c.CheckHealth(r.Context(), r.PathValue("name"), r.URL.Query().Get("script"))
+	if err != nil {
+		daemonErr(w, e, err)
+		return
+	}
+	if res == nil {
+		res = []tsbox.HealthCheckResult{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": res}) // like Boxhand
 }
 
 func (s *Server) removeBox(w http.ResponseWriter, r *http.Request) {

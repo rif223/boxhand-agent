@@ -2,7 +2,7 @@ module github.com/rif223/boxhand-agent
 
 go 1.26.0
 
-require github.com/rif223/tsbox v0.4.1
+require github.com/rif223/tsbox v0.7.0
 
 require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect

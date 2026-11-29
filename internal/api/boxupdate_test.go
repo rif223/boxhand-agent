@@ -92,8 +92,10 @@ func TestUpdateEmitCron(t *testing.T) {
 	h := s.Handler()
 
 	entry := filepath.Join(t.TempDir(), "echo.ts")
-	script := `import { inbox } from "@tsbox/inbox";
+	script := `import { health } from "@tsbox/core";
+import { inbox } from "@tsbox/inbox";
 import { kv } from "@tsbox/kv";
+health(() => true);
 inbox.on(async (msg) => { await kv.set("last", msg); if (msg.topic === "ping") inbox.send("pong", msg.data); });
 `
 	if err := os.WriteFile(entry, []byte(script), 0o644); err != nil {
@@ -162,8 +164,21 @@ inbox.on(async (msg) => { await kv.set("last", msg); if (msg.topic === "ping") i
 		t.Fatal("no script_message")
 	}
 
+	// Health checks (tsbox 0.5): the script registered a handler that passes.
+	w := request(h, "POST", "/api/boxes/echo/health?env=local", testToken, "")
+	var out struct{ Results []tsbox.HealthCheckResult }
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	checks := out.Results
+	if w.Code != http.StatusOK || len(checks) != 1 || checks[0].Result != "ok" || checks[0].Health == nil ||
+		checks[0].Health.State != tsbox.HealthHealthy {
+		t.Fatalf("health: %d %s", w.Code, w.Body)
+	}
+	if w := request(h, "POST", "/api/boxes/echo/health?env=local&script=nope", testToken, ""); w.Code < 400 {
+		t.Fatalf("health of an unknown script: %d %s", w.Code, w.Body)
+	}
+
 	// The script stored the message: the storage area (named after the file) through the daemon's kv API.
-	w := request(h, "GET", "/api/storage?env=local", testToken, "")
+	w = request(h, "GET", "/api/storage?env=local", testToken, "")
 	var areas []storageArea
 	_ = json.Unmarshal(w.Body.Bytes(), &areas)
 	if w.Code != http.StatusOK || len(areas) != 1 || areas[0].Storage != "echo" || areas[0].Keys != 1 || len(areas[0].UsedBy) != 1 {
@@ -236,5 +251,32 @@ inbox.on(async (msg) => { await kv.set("last", msg); if (msg.topic === "ping") i
 	}
 	if w := request(h, "PUT", "/api/boxes/echo?env=local", testToken, `{"memory":"lots"}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("invalid update: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestApplyBoxUpdateHealth(t *testing.T) {
+	s := tsbox.BoxSpec{Scripts: []tsbox.ScriptSpec{{Name: "main"}}}
+	up := boxUpdate{Health: map[string]*healthReq{"main": {Interval: "10s", Timeout: "2s", Retries: 5, StartPeriod: "1m", OnUnhealthy: "restart"}}}
+	if msg := applyBoxUpdate(&s, up); msg != "" {
+		t.Fatal(msg)
+	}
+	want := tsbox.HealthCheck{Interval: 10 * time.Second, Timeout: 2 * time.Second, Retries: 5, StartPeriod: time.Minute, OnUnhealthy: tsbox.HealthActionRestart}
+	if h := s.Scripts[0].Health; h == nil || *h != want {
+		t.Fatalf("health: %+v", h)
+	}
+	var off boxUpdate
+	if err := json.Unmarshal([]byte(`{"health":{"main":null}}`), &off); err != nil {
+		t.Fatal(err)
+	}
+	if msg := applyBoxUpdate(&s, off); msg != "" || s.Scripts[0].Health != nil {
+		t.Fatalf("removing the check: %q %+v", msg, s.Scripts[0].Health)
+	}
+	for _, bad := range []healthReq{{Interval: "500ms"}, {Interval: "10s", Timeout: "20s"}, {Retries: 101}, {OnUnhealthy: "kill"}, {StartPeriod: "soon"}} {
+		if msg := applyBoxUpdate(&s, boxUpdate{Health: map[string]*healthReq{"main": &bad}}); msg == "" {
+			t.Errorf("%+v accepted", bad)
+		}
+	}
+	if msg := applyBoxUpdate(&s, boxUpdate{Health: map[string]*healthReq{"other": {}}}); msg == "" {
+		t.Error("unknown script accepted")
 	}
 }

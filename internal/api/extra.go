@@ -186,13 +186,16 @@ type runRequest struct {
 	PIDs     int      `json:"pids"`
 	Restart  string   `json:"restart"`
 	SDKs     []string `json:"sdks"`
-	Hosts    []string `json:"hosts"` // websites the box may reach (grants of the http SDK)
-	Cron     []string `json:"cron"`  // schedules of the cron SDK, [name=]expression
+	Hosts    []string `json:"hosts"`  // websites the box may reach (grants of the http SDK)
+	Cron     []string `json:"cron"`   // schedules of the cron SDK, [name=]expression
+	Expose   bool     `json:"expose"` // reachable through the gateway of tsboxd at /<box>/
 	Params   string   `json:"params"`
 	Timeout  string   `json:"timeout"`
 	Storage  string   `json:"storage"`
 	Driver   string   `json:"driver"` // required: every box names its own
 	RemoveOn bool     `json:"rm"`
+	// Health turns the health check of the script on (empty fields = defaults); nil = off.
+	Health *healthReq `json:"health,omitempty"`
 }
 
 var (
@@ -304,12 +307,38 @@ func (s *Server) runScript(w http.ResponseWriter, r *http.Request) {
 		}
 		args = append(args, "--grant", "cron:schedule="+strings.TrimSpace(sched))
 	}
+	if req.Expose {
+		args = append(args, "--expose") // activates the serve SDK
+	}
 	if strings.TrimSpace(req.Params) != "" {
 		if !json.Valid([]byte(req.Params)) {
 			bad("params: not valid JSON")
 			return
 		}
 		args = append(args, "--params", req.Params)
+	}
+	if req.Health != nil {
+		h, msg := req.Health.toCheck()
+		if msg != "" {
+			bad(msg)
+			return
+		}
+		if h.Interval == 0 {
+			h.Interval = tsbox.DefaultHealthCheck.Interval // any --health-* flag turns the check on
+		}
+		args = append(args, "--health-interval", h.Interval.String())
+		if h.Timeout > 0 {
+			args = append(args, "--health-timeout", h.Timeout.String())
+		}
+		if h.Retries > 0 {
+			args = append(args, "--health-retries", strconv.Itoa(h.Retries))
+		}
+		if h.StartPeriod > 0 {
+			args = append(args, "--health-start-period", h.StartPeriod.String())
+		}
+		if h.OnUnhealthy != "" {
+			args = append(args, "--on-unhealthy", string(h.OnUnhealthy))
+		}
 	}
 	switch req.Driver {
 	case "gvisor", "firecracker", "dev":

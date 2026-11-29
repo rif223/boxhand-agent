@@ -22,6 +22,7 @@ func (s *Server) routes() []route {
 		{"GET /api/boxes/{name}", s.inspectBox},
 		{"POST /api/boxes/{name}/{action}", s.boxAction},
 		{"POST /api/boxes/{name}/emit", s.emitBox},
+		{"POST /api/boxes/{name}/health", s.checkHealth},
 		{"PUT /api/boxes/{name}", s.updateBox},
 		{"GET /api/boxes/{name}/script", s.readBoxScript},
 		{"PUT /api/boxes/{name}/script", s.writeBoxScript},
@@ -34,6 +35,7 @@ func (s *Server) routes() []route {
 		{"GET /api/sdks", s.listSDKs},
 		{"GET /api/sdks/{name}", s.sdkInfo},
 		{"GET /api/storage", s.listStorage},
+		{"GET /api/network", s.network},
 		{"GET /api/storage/{storage}/{script}", s.readStorage},
 
 		{"GET /api/projects", s.listProjects},
