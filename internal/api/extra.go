@@ -68,7 +68,11 @@ func (s *Server) projectFiles(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "not_found", "project not found")
 		return
 	}
-	dir := p.Dir()
+	writeJSON(w, http.StatusOK, listFiles(p.Dir()))
+}
+
+// listFiles lists the files of dir (at most 500; hidden folders, node_modules, dist … skipped).
+func listFiles(dir string) []fileEntry {
 	out := []fileEntry{}
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -96,7 +100,7 @@ func (s *Server) projectFiles(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	writeJSON(w, http.StatusOK, out)
+	return out
 }
 
 func (s *Server) readProjectFile(w http.ResponseWriter, r *http.Request) {

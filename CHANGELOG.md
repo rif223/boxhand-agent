@@ -4,6 +4,15 @@ All notable changes to Boxhand-Agent. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are the tags `v<version>`;
 changes before 0.1.0 are named by date.
 
+## [0.2.0] - 2026-11-29
+
+### Added
+
+- **Files of a box:** `GET /api/boxes/{name}/files`, `GET`/`PUT /api/boxes/{name}/file` list, read and write
+  the folder of a box (the common directory of the entry files of its scripts, like a service of docker
+  compose), with the rules of project files; Boxhand shows them as a file tree. Before, only the entry file was
+  reachable.
+
 ## [0.1.0] - 2026-11-29
 
 Needs tsbox 0.7.0 (`github.com/rif223/tsbox v0.7.0`).

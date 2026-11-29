@@ -28,7 +28,7 @@ import (
 	"github.com/rif223/boxhand-agent/internal/projects"
 )
 
-var version = "0.1.0-dev"
+var version = "0.2.0-dev"
 
 func main() {
 	log.SetPrefix("boxhand-agent: ")
