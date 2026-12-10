@@ -4,6 +4,22 @@ All notable changes to Boxhand-Agent. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are the tags `v<version>`;
 changes before 0.1.0 are named by date.
 
+## [0.3.0] - 2026-12-10
+
+Needs tsbox 0.9.0 (`github.com/rif223/tsbox v0.9.0`); works with tsboxd 0.7 or newer.
+
+### Fixed
+
+- **Edited files take effect again with tsbox 0.9:** tsboxd 0.9 builds a box from the snapshot of its scripts'
+  folder that a client uploaded (build contexts), not from the files. Updating, starting and restarting a box
+  (also from schedules) now uploads the folder again first, like the tsbox CLI, so files edited through the agent
+  are built. Against an older tsboxd nothing changes.
+
+### Changed
+
+- With tsboxd 0.9 the `tsbox` CLI next to the agent (`--tsbox`) has to be 0.9 too: an older CLI sends scripts by
+  path, which the system daemon refuses.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

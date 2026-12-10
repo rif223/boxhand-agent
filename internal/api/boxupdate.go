@@ -101,6 +101,11 @@ func (s *Server) updateBox(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid", msg)
 		return
 	}
+	// Upload the scripts' files again, so that edited files take effect (tsbox 0.9+, contexts.go).
+	if _, err := c.RefreshContexts(ctx, &spec); err != nil {
+		daemonErr(w, e, err)
+		return
+	}
 	// Env stays empty: tsboxd keeps the env: secrets the box already has.
 	b, err := c.Update(ctx, name, client.UpdateRequest{Spec: spec})
 	if err != nil {

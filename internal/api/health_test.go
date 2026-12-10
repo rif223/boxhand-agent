@@ -51,6 +51,10 @@ func TestHealthPassthrough(t *testing.T) {
 		io.WriteString(w, `{"name":"web","state":"running","scripts":[{"name":"main","state":"backoff",`+
 			`"lastExit":{"reason":"unhealthy"},"health":{"state":"unhealthy","failingStreak":3}}]}`)
 	})
+	// Start reads the specification first, to upload the scripts' folders again (contexts.go).
+	mux.HandleFunc("GET /v1/boxes/clash", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"name":"clash","state":"exited","spec":{"name":"clash"}}`)
+	})
 	mux.HandleFunc("POST /v1/boxes/clash/start", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict)
 		io.WriteString(w, `{"error":{"code":"conflict","message":"port 8101: port already used (box other)"}}`)

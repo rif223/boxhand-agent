@@ -294,11 +294,11 @@ func (s *Server) boxAction(w http.ResponseWriter, r *http.Request) {
 	)
 	switch r.PathValue("action") {
 	case "start":
-		b, err = c.Start(r.Context(), name, nil)
+		b, err = startFresh(r.Context(), c, name)
 	case "stop":
 		b, err = c.Stop(r.Context(), name, grace)
 	case "restart":
-		b, err = c.Restart(r.Context(), name, grace)
+		b, err = restartFresh(r.Context(), c, name, grace)
 	default:
 		writeErr(w, http.StatusNotFound, "not_found", "unknown action")
 		return

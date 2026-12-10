@@ -27,13 +27,16 @@ this PC                                   other machine
 - **Own TLS certificate.** It is self-signed and created on first use. Boxhand stores its SHA-256 fingerprint
   and only talks to exactly this certificate, so no CA is needed.
 - **Token stored as a hash.** The token is shown once by `boxhand-agent init`; the agent keeps only its SHA-256.
-- **Projects live on the agent's machine**, where the daemon can read the script files.
+- **Projects live on the agent's machine.** The agent reads their files and uploads them to tsboxd (tsbox
+  0.9+), so they only have to be readable for the agent's user. `file:` secrets are still read by tsboxd itself
+  and have to be readable for the user `tsbox` (`setfacl -m u:tsbox:r <file>`).
 
 ## Install
 
-Requirements: Linux with a running `tsboxd` 0.7 or newer (see `sudo tsbox setup`, optionally
-`--firecracker`) and Go 1.26 to build. With an older daemon the rest works, but health checks (before 0.5) and
-the network view (before 0.7) answer 404.
+Requirements: Linux with a running `tsboxd` 0.7 or newer, 0.9 recommended (see `sudo tsbox setup`, optionally
+`--firecracker`), the `tsbox` CLI of the same version, and Go 1.26 to build. A system daemon of tsbox 0.9 refuses an
+older CLI, and from 0.8 on the `dev` driver. With a daemon older than 0.7 the rest works, but health checks (before
+0.5) and the network view (before 0.7) answer 404.
 
 ```bash
 make build-linux                       # bin/boxhand-agent-linux-amd64 (and -arm64)
