@@ -196,7 +196,8 @@ type runRequest struct {
 	Params   string   `json:"params"`
 	Timeout  string   `json:"timeout"`
 	Storage  string   `json:"storage"`
-	Driver   string   `json:"driver"` // required: every box names its own
+	Driver   string   `json:"driver"`  // required: every box names its own
+	Runtime  string   `json:"runtime"` // JavaScript runtime (tsbox 0.10+); "" = the daemon's default
 	RemoveOn bool     `json:"rm"`
 	// Health turns the health check of the script on (empty fields = defaults); nil = off.
 	Health *healthReq `json:"health,omitempty"`
@@ -207,6 +208,7 @@ var (
 	sizeRe    = regexp.MustCompile(`^[0-9]+(Ki|Mi|Gi)?$`)
 	restartRe = regexp.MustCompile(`^(no|always|on-failure(:[0-9]+)?)$`)
 	sdkRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
+	runtimeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,31}$`)
 	hostRe    = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$`)
 )
 
@@ -350,6 +352,13 @@ func (s *Server) runScript(w http.ResponseWriter, r *http.Request) {
 	default:
 		bad("driver: gvisor, firecracker or dev")
 		return
+	}
+	if req.Runtime != "" { // tsboxd checks whether boxes may choose it
+		if !runtimeRe.MatchString(req.Runtime) {
+			bad("runtime: e.g. v8, quickjs or deno")
+			return
+		}
+		args = append(args, "--runtime", req.Runtime)
 	}
 	if req.RemoveOn {
 		args = append(args, "--rm")
