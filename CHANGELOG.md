@@ -4,6 +4,16 @@ All notable changes to Boxhand-Agent. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are the tags `v<version>`;
 changes before 0.1.0 are named by date.
 
+## [0.4.0] - 2026-12-27
+
+Needs tsbox 0.10.1 (`github.com/rif223/tsbox v0.10.1`); works with tsboxd 0.7 or newer.
+
+### Added
+
+- **JavaScript runtimes (tsbox 0.10):** starting a single script can name the runtime (`"runtime": "quickjs"`,
+  `tsbox run --runtime`); the daemon has to allow it (`tsbox daemon --allow-runtime v8,quickjs,deno`). The status
+  reports the runtimes of the image. This needs a `tsbox` CLI 0.10 next to the agent (`--tsbox`).
+
 ## [0.3.0] - 2026-12-10
 
 Needs tsbox 0.9.0 (`github.com/rif223/tsbox v0.9.0`); works with tsboxd 0.7 or newer.

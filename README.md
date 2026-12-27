@@ -33,7 +33,7 @@ this PC                                   other machine
 
 ## Install
 
-Requirements: Linux with a running `tsboxd` 0.7 or newer, 0.9 recommended (see `sudo tsbox setup`, optionally
+Requirements: Linux with a running `tsboxd` 0.7 or newer, 0.10 recommended (see `sudo tsbox setup`, optionally
 `--firecracker`), the `tsbox` CLI of the same version, and Go 1.26 to build. A system daemon of tsbox 0.9 refuses an
 older CLI, and from 0.8 on the `dev` driver. With a daemon older than 0.7 the rest works, but health checks (before
 0.5) and the network view (before 0.7) answer 404.
